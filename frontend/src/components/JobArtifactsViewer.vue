@@ -33,6 +33,12 @@ const loadingList = ref(false);
 const loadingContent = ref(false);
 const errorText = ref("");
 
+const downloadFormats = {
+  text: { extension: "txt", mime: "text/plain;charset=utf-8" },
+  markdown: { extension: "md", mime: "text/markdown;charset=utf-8" },
+  json: { extension: "json", mime: "application/json" },
+};
+
 const existingArtifacts = computed(() => artifacts.value.filter((item) => item.exists));
 
 const artifactOptions = computed(() =>
@@ -62,7 +68,7 @@ async function loadArtifacts() {
   }
   loadingList.value = true;
   errorText.value = "";
-  selectedArtifact.value = null;
+  selectedArtifactId.value = null;
   try {
     const response = props.batchId
       ? await listBatchItemArtifacts(props.batchId, props.jobId)
@@ -74,25 +80,6 @@ async function loadArtifacts() {
     errorText.value = caught instanceof Error ? caught.message : "加载阶段产物失败";
   } finally {
     loadingList.value = false;
-  }
-}
-
-async function loadSelectedArtifact() {
-  if (!props.jobId || !selectedArtifactId.value) {
-    selectedArtifact.value = null;
-    return;
-  }
-  loadingContent.value = true;
-  errorText.value = "";
-  try {
-    selectedArtifact.value = props.batchId
-      ? await getBatchItemArtifact(props.batchId, props.jobId, selectedArtifactId.value)
-      : await getJobArtifact(props.jobId, selectedArtifactId.value);
-  } catch (caught) {
-    selectedArtifact.value = null;
-    errorText.value = caught instanceof Error ? caught.message : "读取阶段产物失败";
-  } finally {
-    loadingContent.value = false;
   }
 }
 
@@ -137,8 +124,49 @@ async function copyContent() {
   }
 }
 
+function downloadContent() {
+  const artifact = selectedArtifact.value;
+  if (!artifact) {
+    return;
+  }
+
+  const format = downloadFormats[artifact.content_type];
+  const url = URL.createObjectURL(new Blob([artifact.content], { type: format.mime }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${artifact.id}.${format.extension}`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 watch(() => [props.batchId, props.jobId], loadArtifacts, { immediate: true });
-watch(selectedArtifactId, loadSelectedArtifact);
+watch(selectedArtifactId, async (artifactId, _, onCleanup) => {
+  selectedArtifact.value = null;
+  loadingContent.value = Boolean(artifactId);
+  if (!artifactId) {
+    return;
+  }
+
+  let active = true;
+  onCleanup(() => { active = false; });
+  errorText.value = "";
+  try {
+    const artifact = props.batchId
+      ? await getBatchItemArtifact(props.batchId, props.jobId, artifactId)
+      : await getJobArtifact(props.jobId, artifactId);
+    if (active) {
+      selectedArtifact.value = artifact;
+    }
+  } catch (caught) {
+    if (active) {
+      errorText.value = caught instanceof Error ? caught.message : "读取阶段产物失败";
+    }
+  } finally {
+    if (active) {
+      loadingContent.value = false;
+    }
+  }
+});
 </script>
 
 <template>
@@ -170,7 +198,10 @@ watch(selectedArtifactId, loadSelectedArtifact);
           :options="artifactOptions"
           class="artifact-select"
         />
-        <n-button size="small" secondary :disabled="!selectedArtifact?.content" @click="copyContent">复制内容</n-button>
+        <div class="artifact-actions">
+          <n-button size="small" secondary :disabled="!selectedArtifact?.content" @click="copyContent">复制内容</n-button>
+          <n-button size="small" secondary :disabled="!selectedArtifact" @click="downloadContent">下载</n-button>
+        </div>
       </div>
 
       <div v-if="selectedMeta" class="artifact-meta">
@@ -194,6 +225,7 @@ watch(selectedArtifactId, loadSelectedArtifact);
 .artifacts-copy { margin: 0; font-size: 12px; color: var(--text-secondary); }
 .artifact-toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; min-width: 0; }
 .artifact-select { flex: 1 1 220px; min-width: 0; }
+.artifact-actions { display: flex; gap: 8px; }
 .artifact-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; color: var(--text-muted); font-size: 12px; }
 .artifact-path { width: 100%; overflow-wrap: anywhere; }
 .artifact-preview { max-height: 420px; min-width: 0; overflow: auto; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface-subtle); }

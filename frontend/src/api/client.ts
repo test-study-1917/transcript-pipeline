@@ -195,7 +195,7 @@ export interface JobArtifact {
   path: string;
   exists: boolean;
   size: number;
-  content_type: string;
+  content_type: "text" | "markdown" | "json";
 }
 
 export interface JobArtifactListResponse {
