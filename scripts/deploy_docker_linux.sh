@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Native Ubuntu only. Reuse the application image/Compose; never touch GPU drivers.
+# Native Ubuntu and Linux Mint 22.x. Reuse the application image/Compose; never touch GPU drivers.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -20,7 +20,7 @@ usage() {
   --check  只读预检；不提权、安装、改配置、启动服务、拉镜像或创建目录/容器
   --yes    明确批准安装缺失依赖、配置/按需重启共享 Docker、构建及更新 trans
 默认须交互输入 DEPLOY；更新已有 trans 前必须自行确认任务结束，healthy 不代表空闲。
-仅支持原生 Ubuntu 22.04/24.04/26.04、x86_64、systemd、NVIDIA、本机 rootful Docker Engine。
+仅支持原生 Ubuntu 22.04/24.04/26.04 或 Linux Mint 22.x，要求 x86_64、systemd、NVIDIA、本机 rootful Docker Engine。
 不支持 WSL、Docker Desktop、远程或 rootless Docker；WSL 请用 deploy_docker_wsl2.sh。
 环境变量：APP_UID、APP_GID、APP_PORT、DOCKER_BIND_IP、TRANSCRIPT_PROFILE、ASR_BACKENDS。
 ASR_BACKENDS：qwen（默认，保留 Whisper）、whisper、funasr、all；默认模型不变。
@@ -57,16 +57,23 @@ case "$ASR_BACKENDS" in
   whisper|qwen|funasr|all) ;;
   *) fail 'ASR_BACKENDS 必须是 whisper、qwen、funasr 或 all' ;;
 esac
-[[ $EUID -ne 0 ]] || fail '请以普通 Ubuntu 用户运行；必要步骤才使用 sudo'
+[[ $EUID -ne 0 ]] || fail '请以普通用户运行；必要步骤才使用 sudo'
 [[ $(uname -sr) != *[Mm]icrosoft* && $(uname -sr) != *WSL* ]] \
   || fail '检测到 WSL；请使用 scripts/deploy_docker_wsl2.sh'
 [[ $(uname -m) == x86_64 ]] || fail '本轮仅支持 x86_64'
 # shellcheck disable=SC1091
 source /etc/os-release
-[[ ${ID:-} == ubuntu ]] || fail '本轮仅支持原生 Ubuntu'
-case "${VERSION_ID:-}:${VERSION_CODENAME:-}" in
-  22.04:jammy|24.04:noble|26.04:resolute) ;;
-  *) fail '未验证此 Ubuntu 版本/代号；不会替换发行版代号绕过软件源限制' ;;
+case "${ID:-}:${VERSION_ID:-}:${VERSION_CODENAME:-}" in
+  ubuntu:22.04:jammy|ubuntu:24.04:noble|ubuntu:26.04:resolute)
+    host_distro=Ubuntu
+    docker_suite="$VERSION_CODENAME"
+    ;;
+  linuxmint:22:*|linuxmint:22.*:*)
+    [[ ${UBUNTU_CODENAME:-} == noble ]] || fail 'Linux Mint 22.x 必须基于 Ubuntu 24.04 (noble)'
+    host_distro='Linux Mint'
+    docker_suite="$UBUNTU_CODENAME"
+    ;;
+  *) fail '仅支持原生 Ubuntu 22.04/24.04/26.04 或 Linux Mint 22.x；发行版版本或代号不受支持' ;;
 esac
 command -v systemctl >/dev/null && [[ $(ps -p 1 -o comm=) == systemd ]] \
   || fail '需要 systemd 管理的本机 Docker Engine'
@@ -208,7 +215,7 @@ elif package_installed nvidia-container-toolkit; then
 else
   missing '未发现 nvidia-ctk，dpkg 也未登记 Toolkit；批准后才安装（不等于已检查 Docker runtime）'
 fi
-info "环境: Ubuntu $VERSION_ID ($VERSION_CODENAME) / 原生 x86_64; 服务: trans"
+info "环境: $host_distro $VERSION_ID / 原生 x86_64; Docker apt 套件: $docker_suite; 服务: trans"
 info "ASR_BACKENDS=$ASR_BACKENDS; profile=$TRANSCRIPT_PROFILE（Web 保存设置可能优先）；默认模型不变"
 info "端口 $APP_PORT，绑定 $DOCKER_BIND_IP；默认无登录/HTTPS，不应暴露公网"
 if ((CHECK_ONLY)); then
@@ -240,14 +247,14 @@ prepare_downloads() {
 }
 prepare_docker_repo() {
   prepare_downloads
-  # Exact suite; a missing Release is a blocker, never substitute noble.
-  curl -fsSL "https://download.docker.com/linux/ubuntu/dists/$VERSION_CODENAME/Release" \
-    -o "$tmp_dir/docker-release" || fail "官方 Docker 软件源不提供 $VERSION_CODENAME；停止，不替换代号"
+  # Use the host's Ubuntu release (Mint's base), never substitute another suite.
+  curl -fsSL "https://download.docker.com/linux/ubuntu/dists/$docker_suite/Release" \
+    -o "$tmp_dir/docker-release" || fail "官方 Docker 软件源不提供 $docker_suite；停止，不替换代号"
   if [[ ! -e /etc/apt/sources.list.d/docker.sources && ! -e /etc/apt/sources.list.d/docker.list ]]; then
     curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o "$tmp_dir/docker.asc"
     sudo install -m 0755 -d /etc/apt/keyrings
     sudo install -m 0644 "$tmp_dir/docker.asc" /etc/apt/keyrings/docker.asc
-    printf 'Types: deb\nURIs: https://download.docker.com/linux/ubuntu\nSuites: %s\nComponents: stable\nArchitectures: amd64\nSigned-By: /etc/apt/keyrings/docker.asc\n' "$VERSION_CODENAME" \
+    printf 'Types: deb\nURIs: https://download.docker.com/linux/ubuntu\nSuites: %s\nComponents: stable\nArchitectures: amd64\nSigned-By: /etc/apt/keyrings/docker.asc\n' "$docker_suite" \
       | sudo tee /etc/apt/sources.list.d/docker.sources >/dev/null
   fi
 }

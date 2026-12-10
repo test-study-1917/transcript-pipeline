@@ -4,10 +4,10 @@
 
 | 平台 | 部署入口 | 详细文档 |
 | --- | --- | --- |
-| 原生 Ubuntu + NVIDIA（不经过 WSL2 / Desktop） | `bash scripts/deploy_docker_linux.sh --check`，确认后运行同一脚本部署 | [DOCKER_LINUX.md](DOCKER_LINUX.md)：Ubuntu 支持范围、权限/提权边界、迁移和分层验收 |
+| 原生 Ubuntu 或 Linux Mint 22.x + NVIDIA（不经过 WSL2 / Desktop） | `bash scripts/deploy_docker_linux.sh --check`，确认后运行同一脚本部署 | [DOCKER_LINUX.md](DOCKER_LINUX.md)：支持范围、权限、迁移和分层验收 |
 | WSL2 Debian/Ubuntu + NVIDIA，WSL 内原生 Engine | `bash scripts/deploy_docker_wsl2.sh --check`，确认后运行同一脚本部署 | 本页后续内容 |
 
-两者共用现有 Dockerfile、Compose、`trans` 服务与数据/模型缓存结构，不使用 Docker Desktop。Ubuntu 入口不代表完全不用 Docker 的 Linux 安装方案。以下驱动与网络说明仍针对 **WSL2**，不要在 Ubuntu 套用 Windows portproxy / Hyper-V 配置。
+两者共用现有 Dockerfile、Compose、`trans` 服务与数据/模型缓存结构，不使用 Docker Desktop。以下驱动与网络说明仍针对 **WSL2**，原生 Linux 不需要 Windows portproxy / Hyper-V 配置。
 
 ## 内网麦克风与 HTTPS
 

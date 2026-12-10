@@ -1,26 +1,26 @@
-# 原生 Ubuntu + NVIDIA Docker 部署
+# 原生 Linux + NVIDIA Docker 部署
 
-本页的“原生 Linux”指 **Docker Engine 直接运行在 Ubuntu 宿主机，不经过 WSL2 / Docker Desktop**。复用仓库现有 Dockerfile 和 `compose.yaml`，一个 `trans` 容器内置API与TLS，镜像导入、证书信任和旧双容器迁移见 [HTTPS.md](HTTPS.md)。不提供完全不用 Docker 的 Ubuntu 安装方案。WSL2 用户请看 [DOCKER.md](DOCKER.md)。
+Docker Engine 直接运行在 Ubuntu 或 Linux Mint 宿主机上，不经过 WSL2 / Docker Desktop。复用现有 Dockerfile 和 `compose.yaml`，由一个 `trans` 容器提供 API 和 TLS。镜像导入、证书信任和旧双容器迁移见 [HTTPS.md](HTTPS.md)；WSL2 部署见 [DOCKER.md](DOCKER.md)。
 
 ## 支持范围与依赖链
 
-本入口只支持 Ubuntu 22.04 / 24.04 / 26.04、x86_64、systemd（标准 `docker.service`）、NVIDIA GPU、**本机 rootful Docker Engine**。不宣称支持其他发行版、ARM、AMD GPU、rootless 或远程 daemon。
+本入口支持 Ubuntu 22.04 / 24.04 / 26.04，以及基于 Ubuntu 24.04 的 Linux Mint 22.x。要求 x86_64、systemd（标准 `docker.service`）、NVIDIA GPU 和**本机 rootful Docker Engine**。
 
 ```text
-Ubuntu Linux NVIDIA 驱动
+宿主 Linux NVIDIA 驱动
 → Docker Engine
 → NVIDIA Container Toolkit / Docker NVIDIA runtime
 → 容器 CUDA 12 / cuDNN 9 运行库
 → Whisper / 独立 Qwen worker 推理
 ```
 
-原生 Ubuntu 需要宿主 Linux NVIDIA 驱动；WSL2 依赖 Windows 驱动，不应在 WSL 安装 Linux 显卡驱动。两者的应用容器都不安装宿主驱动，也不需要在宿主安装完整 CUDA Toolkit。已有 `nvidia-smi` 正常时优先复用驱动；兼容性失败应停止排查，脚本不会擅自替换驱动。
+原生 Linux 需要宿主 NVIDIA 驱动；WSL2 依赖 Windows 驱动。宿主不需要安装完整 CUDA Toolkit。脚本复用现有驱动；若 `nvidia-smi` 失败，先修复驱动再部署。
 
-### Ubuntu 26.04 的软件源
+### Docker 与 NVIDIA 的软件源
 
-本轮核对的 [Docker 官方 Ubuntu 安装页](https://docs.docker.com/engine/install/ubuntu/)列出 **Resolute 26.04 LTS**；[NVIDIA Toolkit 支持表](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/supported-platforms.html)也列出 Ubuntu 26.04 x86_64。[Toolkit apt 安装说明](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)使用通用 `stable/deb` 源。
+[Docker 官方 Ubuntu 软件源](https://docs.docker.com/engine/install/ubuntu/)按 Ubuntu 版本发布。Ubuntu 使用自己的套件（22.04 → `jammy`、24.04 → `noble`、26.04 → `resolute`）；Linux Mint 22.x 使用基础版本 `UBUNTU_CODENAME=noble`，不用 Mint 自己的代号（例如 `wilma`）。这是本项目提供的兼容入口，Docker 不将 Linux Mint 列为官方支持的发行版。[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)继续使用通用 `stable/deb` 源。
 
-已有可用 Docker 时优先复用，不重新安装 Engine。需要补装时脚本检查官方源的**实际发行版** `dists/resolute/Release`，不会把 `resolute` 偷换为 `noble`。源不可达/缺包、已有冲突软件包，或发行版自带 Docker 缺少 Compose 时，停止并由管理员按原安装来源处理；不自动卸载 Docker/containerd/runc，不改用 convenience script。官方支持范围会变化，首次部署仍应核对上面两份文档；列入支持表不等于当前机器已通过 GPU 推理验收。
+已有可用 Docker 时优先复用。需要补装 Engine 或 Docker CE 的 Compose 插件时，脚本检查对应套件的 `Release` 文件，只在没有现有 Docker 源配置时添加 Docker 源，不改系统源或尝试其他套件。软件源不可达、软件包冲突，或发行版自带的 Docker 缺少 Compose 时，按原安装来源处理。
 
 ## 先只读检查，再批准部署
 
@@ -80,7 +80,7 @@ bash scripts/deploy_docker_linux.sh
 
 ### Profile 与默认模型
 
-`wsl2_gpu_high_accuracy` 是历史命名，配置只有通用 `cuda`、`float16`、`large-v3-turbo`、`/tmp` 和用户缓存路径，无 WSL 专属依赖，可直接用于 Ubuntu。本轮不新增 Linux profile、不重命名历史快照。
+`wsl2_gpu_high_accuracy` 是历史命名，配置只有通用 `cuda`、`float16`、`large-v3-turbo`、`/tmp` 和用户缓存路径，无 WSL 专属依赖，可直接用于原生 Linux。
 
 - `.env.example` 包含 `TRANSCRIPT_PROFILE=local_cpu`，**不能照抄后把手工 Compose 启动称为 GPU 部署**。本脚本显式导出 GPU 默认，优先于 `.env`；显式传入其他 profile 仍会保留，不能冒充 CUDA 推理通过。
 - Web 保存的 profile 可能优先于环境变量。启动后核对运行设置及 `/api/frontend-settings` 中实际 `profile`；不要把含 Key 的原始设置文件粘贴到日志。
@@ -115,7 +115,7 @@ nvcc -o /tmp/add /tmp/add.cu && /tmp/add
 SH
 ```
 
-期望退出码 `0`、`GPU result=42`。镜像里的 Ubuntu 24.04 是容器用户空间，不是把 Ubuntu 26.04 宿主的软件源换成 noble。
+期望退出码 `0`、`GPU result=42`。镜像里的 Ubuntu 24.04 是容器用户空间，与宿主机的 apt 套件选择无关。
 
 ### 2. 隔离应用、Whisper 与 Qwen
 
@@ -194,11 +194,11 @@ dc_accept exec -T trans /app/.venv/bin/python scripts/02_transcribe.py \
 
 确认验收任务结束，再对**各自隔离项目** `dc_accept up -d --no-build --force-recreate trans`（`ACCEPT_ROOT`、`ACCEPT_PROJECT` 和端口要指向同一个验收项目）；比较重建前后 ASR 文件内容/校验和、模型缓存文件与日志，再运行同一短音频检查没有重复下载权重。保留验收目录及命名卷以便复核。不要使用 `docker compose down -v`，不要用删卷来模拟重建。卷的权限与自定义缓存路径注意事项见 [DOCKER.md 的存储说明](DOCKER.md#存储与权限)。
 
-首次本机验收成功后，再独立批准 LAN 配置。Ubuntu 不需要 Windows `portproxy`、Hyper-V 防火墙或 WSL mirrored/NAT 配置；其他设备访问 **Ubuntu 主机的局域网 IP** 和发布端口。默认服务没有登录认证；内网麦克风及Key传输应使用设备已信任的8443 HTTPS，而非8080 HTTP，**禁止直接暴露公网**。
+首次本机验收成功后，再独立批准 LAN 配置。原生 Linux 不需要 Windows `portproxy`、Hyper-V 防火墙或 WSL mirrored/NAT 配置；其他设备访问**宿主机的局域网 IP** 和发布端口。默认服务没有登录认证；内网麦克风及Key传输应使用设备已信任的8443 HTTPS，而非8080 HTTP，**禁止直接暴露公网**。
 
 Docker 发布端口可能绕过 UFW 的常规规则，不能仅凭一条 `ufw allow` 或 `ufw status` 宣称访问已受限。由管理员按 [Docker 的端口过滤/UFW 说明](https://docs.docker.com/engine/network/packet-filtering-firewalls/)评估绑定地址和转发规则，本脚本不修改防火墙。必须从另一台设备验证 `/`、`/api/health` 可达性，并从不允许的来源验证限制效果；localhost 成功不是 LAN 验收。
 
-## WSL → Ubuntu 迁移
+## WSL → 原生 Linux 迁移
 
 先确认旧任务结束、备份，再逐项迁移。容器重建会中断内存任务，项目不保证自动续跑。
 
@@ -208,11 +208,11 @@ Docker 发布端口可能绕过 UFW 的常规规则，不能仅凭一条 `ufw al
 | `data/` | 保留目录结构，先备份再迁移；核对 UID/GID/所需目录权限，不自动递归 chown |
 | Web 设置 `data/jobs/frontend-settings.json` | 含明文 API Key、profile、旧 API 地址；限制权限、勿提交 Git/贴日志，启动后核对实际 profile |
 | 模型命名卷 | 从 WSL 的原生 Docker daemon 单独备份/恢复，或接受重新下载；不是仓库文件 |
-| 旧绝对路径 | `/mnt/c/...`、`/mnt/d/...` 不会自动变为 Ubuntu 路径；新任务使用容器实际可访问的路径 |
+| 旧绝对路径 | `/mnt/c/...`、`/mnt/d/...` 不会自动变为新主机的路径；新任务使用容器实际可访问的路径 |
 
 **拷贝仓库不等于迁移 Docker 模型卷。** 默认生产卷名为 `transcript-pipeline_model-cache`，实际模型路径取决于 profile 的 `cache_dir` 和模型子目录。需要卷迁移时，先人工核对源/目标 daemon、卷名和空间，通过仅挂模型卷的一次性容器导出 tar，再在新主机空卷中恢复并核对属主（见 [Docker 卷备份/恢复说明](https://docs.docker.com/engine/storage/volumes/#back-up-restore-or-migrate-data-volumes)）；不要误覆盖已有目标卷，也不要导出正在写入的缓存。`docker compose down -v` 会删卷，**不要使用**。
 
-不自动批量改写历史任务 JSON，不覆盖旧 ASR/其他上游产物；旧任务的配置快照和绝对路径需要人工复核。额外资料可显式只读挂载到 `/media/...`，不要将整个宿主仓库挂到 `/app` 覆盖镜像。容器内 `127.0.0.1` 是容器自己，**不是 Ubuntu 宿主机**；旧本机 API/代理地址不能照搬，远端 codex-lb 应配置实际 HTTPS 地址。详细密钥、缓存、停止恢复边界仍沿用 [DOCKER.md](DOCKER.md)。
+不自动批量改写历史任务 JSON，不覆盖旧 ASR/其他上游产物；旧任务的配置快照和绝对路径需要人工复核。额外资料可显式只读挂载到 `/media/...`，不要将整个宿主仓库挂到 `/app` 覆盖镜像。容器内 `127.0.0.1` 是容器自己，**不是宿主机**；旧本机 API/代理地址不能照搬，远端 codex-lb 应配置实际 HTTPS 地址。详细密钥、缓存、停止恢复边界仍沿用 [DOCKER.md](DOCKER.md)。
 
 ## 代码验证与当前验收状态
 

@@ -14,6 +14,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/deploy_docker_linux.sh"
 KNOBS = ("APP_UID", "APP_GID", "APP_PORT", "DOCKER_BIND_IP", "TRANSCRIPT_PROFILE", "ASR_BACKENDS")
+MINT_22 = "ID=linuxmint\nVERSION_ID=22\nVERSION_CODENAME=wilma\nUBUNTU_CODENAME=noble\n"
+MINT_22_1 = "ID=linuxmint\nVERSION_ID=22.1\nVERSION_CODENAME=xia\nUBUNTU_CODENAME=noble\n"
 
 # Each stub records calls. sudo scrubs deployment knobs like the real default
 # sudo policy; only the explicit env assignments can get them to Docker.
@@ -254,10 +256,25 @@ def test_explicit_blockers(host, field, value, message):
     assert_read_only(host)
 
 
-@pytest.mark.parametrize("release", ["ID=debian\n", "ID=ubuntu\nVERSION_ID=25.10\nVERSION_CODENAME=questing\n"])
+@pytest.mark.parametrize("release", [
+    "ID=debian\n",
+    "ID=ubuntu\nVERSION_ID=25.10\nVERSION_CODENAME=questing\n",
+    MINT_22.replace("UBUNTU_CODENAME=noble\n", ""),
+    MINT_22.replace("UBUNTU_CODENAME=noble", "UBUNTU_CODENAME=jammy"),
+    MINT_22.replace("VERSION_ID=22", "VERSION_ID=21"),
+])
 def test_unsupported_os(host, release):
     host.os_release.write_text(release)
     assert host.run("--check").returncode == 1
+    assert_read_only(host)
+
+
+def test_mint_22_preflight_reuses_existing_docker(host):
+    host.os_release.write_text(MINT_22)
+    host.state["os"] = "Linux Mint 22"
+    result = host.run("--check")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "环境: Linux Mint 22" in result.stdout and "Docker apt 套件: noble" in result.stdout
     assert_read_only(host)
 
 
@@ -493,16 +510,22 @@ def test_toolkit_package_without_executable_is_not_reinstalled(host):
     assert not any(c["name"] == "apt-get" for c in host.calls())
 
 
-def test_fresh_install_uses_resolute_and_never_removes_packages(host):
+@pytest.mark.parametrize("release,suite", [(None, "resolute"), (MINT_22_1, "noble")])
+def test_fresh_install_uses_ubuntu_base_suite_and_never_removes_packages(host, release, suite):
+    if release is not None:
+        host.os_release.write_text(release)
     host.hide("docker")
     host.hide("nvidia-ctk")
     host.state.update(packages=[], daemon=False, runtime=False)
     result = host.run("--yes")
     assert result.returncode == 0, result.stdout + result.stderr
     source = (host.base / "etc/apt/sources.list.d/docker.sources").read_text()
-    assert "Suites: resolute" in source and "noble" not in source
-    calls = host.calls()
-    assert any(c["name"] == "curl" and any("/resolute/Release" in a for a in c["args"]) for c in calls)
+    assert [line for line in source.splitlines() if line.startswith("Suites:")] == [f"Suites: {suite}"]
+    docker_release_urls = [
+        c["args"][1] for c in host.calls()
+        if c["name"] == "curl" and c["args"][1].startswith("https://download.docker.com/linux/ubuntu/dists/")
+    ]
+    assert docker_release_urls == [f"https://download.docker.com/linux/ubuntu/dists/{suite}/Release"]
 
 
 def test_missing_release_does_not_fallback(host):

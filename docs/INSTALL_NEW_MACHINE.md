@@ -1,8 +1,8 @@
 # 新电脑安装入口
 
-- **原生 Ubuntu + NVIDIA Docker：** 先运行 `bash scripts/deploy_docker_linux.sh --check`，按 [DOCKER_LINUX.md](DOCKER_LINUX.md) 核对信息不足/阻塞项，再批准安装及部署。Docker Engine 直接运行在 Ubuntu 上，不使用 WSL2 / Docker Desktop，本轮不提供无 Docker 的 Ubuntu 安装方案。
+- **原生 Ubuntu 或 Linux Mint 22.x + NVIDIA Docker：** 先运行 `bash scripts/deploy_docker_linux.sh --check`，按 [DOCKER_LINUX.md](DOCKER_LINUX.md) 核对结果，再批准部署。Docker Engine 直接运行在宿主机上，不使用 WSL2 / Docker Desktop。
 - **WSL2 Docker：** 见 [DOCKER.md](DOCKER.md)，保留原 `deploy_docker_wsl2.sh` 入口。
-- **WSL2 本地开发环境：** 以下内容及 `install_wsl2_env.sh` 仅适用于 WSL2，勿直接用于原生 Ubuntu。
+- **WSL2 本地开发环境：** 以下内容及 `install_wsl2_env.sh` 仅适用于 WSL2。
 
 ## WSL2 项目环境安装
 
